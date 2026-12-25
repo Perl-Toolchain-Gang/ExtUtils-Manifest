@@ -332,14 +332,19 @@ start with C<#> in the C<MANIFEST> file are discarded.
 sub maniread {
     my ($mfile) = @_;
     $mfile ||= $MANIFEST;
-    my $read = {};
     my $fh;
     unless (open $fh, '<', $mfile){
         warn "Problem opening $mfile: $!";
-        return $read;
+        return {};
     }
+    return _maniread(sub { scalar <$fh> });
+}
+
+sub _maniread {
+    my ($next_line) = @_;
+    my $read = {};
     local $_;
-    while (<$fh>){
+    while (defined($_ = $next_line->())){
         chomp;
         next if /^\s*#/;
 
@@ -638,9 +643,7 @@ sub maniadd {
     my($additions) = shift;
 
     _normalize($additions);
-    _fix_manifest($MANIFEST);
-
-    my $manifest = maniread();
+    my $manifest = _fix_manifest($MANIFEST, $additions) || maniread();
     my @needed = grep !exists $manifest->{$_}, keys %$additions;
     return 1 unless @needed;
 
@@ -662,10 +665,9 @@ sub maniadd {
 }
 
 
-# Make sure this MANIFEST is consistently written with native
-# newlines and has a terminal newline.
+# Normalize newlines only when maniadd() actually needs to append an entry.
 sub _fix_manifest {
-    my $manifest_file = shift;
+    my ($manifest_file, $additions) = @_;
 
     open my $fh, '<', $MANIFEST or die "Could not open $MANIFEST: $!";
     local $/;
@@ -686,6 +688,22 @@ sub _fix_manifest {
     }
 
     if ( $must_rewrite ) {
+        # Read the normalized lines before touching the file, including CR-only
+        # manifests, so that existing entries do not cause a rewrite.
+        my $i = 0;
+        my $read = _maniread(sub {
+            return undef if $i > $#manifest;
+            my $line = $manifest[$i];
+            $i += 2;
+            return $line;
+        });
+        return $read unless grep !exists $read->{$_}, keys %$additions;
+
+        # A rewrite must not make an otherwise unwritable MANIFEST writable.
+        open $fh, '>>', $MANIFEST or
+          die "maniadd() could not open $MANIFEST: $!";
+        close $fh or die "Error closing $MANIFEST: $!";
+
         1 while unlink $MANIFEST; # avoid multiple versions on VMS
         open $fh, ">", $MANIFEST or die "(must_rewrite=$must_rewrite) Could not open >$MANIFEST: $!";
         binmode $fh, ':raw';
@@ -694,6 +712,7 @@ sub _fix_manifest {
         }
         close $fh or die "could not write $MANIFEST: $!";
     }
+    return;
 }
 
 

@@ -13,7 +13,7 @@ BEGIN {
 }
 chdir 't';
 
-use Test::More tests => 101;
+use Test::More tests => 116;
 use Cwd;
 
 use File::Spec;
@@ -482,6 +482,57 @@ SKIP: {
     chmod( 0600, 'MANIFEST' );
 }
 
+
+# A no-op must not rewrite a MANIFEST just to normalize its line endings.
+{
+    my $name = 'manifest-noop';
+    local $ExtUtils::Manifest::MANIFEST = $name;
+    for my $case (
+        [ 'read-only, no final newline', 'foo #bar', 0400, 'foo' ],
+        [ 'read-only, CR-only', "foo first\015bar second\015", 0400, 'bar' ],
+        [ 'read-only, mixed newlines', "foo first\015\012bar second\015baz third", 0400, 'baz' ],
+        [ 'writable, no final newline', 'foo #bar', 0600, 'foo' ],
+    ) {
+        my ($label, $contents, $mode, $entry) = @$case;
+        add_file($name, $contents) or die "Cannot create $name: $!";
+        chmod($mode, $name);
+        SKIP: {
+            skip "Can't make MANIFEST read-only", 3
+                if $mode == 0400 && (-w $name || $Config{osname} eq 'cygwin');
+            my $before = (stat $name)[2] & 07777;
+            eval { maniadd({ $entry => 'unchanged' }); };
+            is($@, '', "maniadd no-op succeeds ($label)");
+            my $actual = do {
+                local $/;
+                open my $fh, '<', $name or die "Cannot read $name: $!";
+                binmode $fh, ':raw';
+                <$fh>;
+            };
+            is($actual, $contents, "maniadd no-op preserves bytes ($label)");
+            is((stat $name)[2] & 07777, $before, "maniadd no-op preserves mode ($label)");
+        }
+        chmod(0600, $name);
+    }
+
+    add_file($name, 'foo #bar') or die "Cannot create $name: $!";
+    chmod(0400, $name);
+    SKIP: {
+        skip "Can't make MANIFEST read-only", 3 if -w $name || $Config{osname} eq 'cygwin';
+        my $before = (stat $name)[2] & 07777;
+        eval { maniadd({ 'new' => 'new entry' }); };
+        like($@, qr/^\Qmaniadd() could not open $name:\E/,
+            'maniadd cannot append to a read-only MANIFEST without a final newline');
+        my $actual = do {
+            local $/;
+            open my $fh, '<', $name or die "Cannot read $name: $!";
+            binmode $fh, ':raw';
+            <$fh>;
+        };
+        is($actual, 'foo #bar', 'failed append preserves MANIFEST bytes');
+        is((stat $name)[2] & 07777, $before, 'failed append preserves MANIFEST mode');
+    }
+    chmod(0600, $name);
+}
 
 END {
     is( unlink( keys %Files ), keys %Files, 'remove all added files' );
