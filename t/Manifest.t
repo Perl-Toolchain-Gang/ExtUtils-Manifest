@@ -13,7 +13,7 @@ BEGIN {
 }
 chdir 't';
 
-use Test::More tests => 101;
+use Test::More tests => 105;
 use Cwd;
 
 use File::Spec;
@@ -480,6 +480,60 @@ SKIP: {
                  "maniadd() dies if it can't open the MANIFEST" );
 
     chmod( 0600, 'MANIFEST' );
+}
+
+
+# _fix_manifest works on the file it is given, and not on $MANIFEST.  It took
+# a file as its argument and used the global anyway; the only caller, maniadd,
+# passes $MANIFEST, so nothing changed for it.  See GH#48.
+{
+    # A manifest of its own, with both faults _fix_manifest exists to put
+    # right: a CRLF line ending, and no terminal newline.
+    add_file( 'fixme' => "one\r\ntwo\r\nthree" );
+    $Files{'fixme'}++;
+
+    # And $MANIFEST, which must be left alone.
+    add_file( 'MANIFEST' => "g1\r\ng2" );
+
+    my $sub = \&ExtUtils::Manifest::_fix_manifest;
+    local $ExtUtils::Manifest::MANIFEST = 'MANIFEST';
+
+    # What it returns is whatever the last expression in it was: 1 after a
+    # rewrite, and "" after one it didn't need.  That's asserted as it is,
+    # because the issue says nothing about it and a change to it would be a
+    # change of its own.
+    is( $sub->('fixme'), 1, '_fix_manifest() returns 1 after fixing' );
+
+    my $fixed = do {
+        local $/;
+        open my $fh, '<:raw', 'fixme' or die "Could not open fixme: $!";
+        <$fh>;
+    };
+    is( $fixed, "one\ntwo\nthree\n",
+        '_fix_manifest() fixes the file it was given' );
+
+    my $untouched = do {
+        local $/;
+        open my $fh, '<:raw', 'MANIFEST' or die "Could not open MANIFEST: $!";
+        <$fh>;
+    };
+    is( $untouched, "g1\r\ng2",
+        '_fix_manifest() leaves $MANIFEST alone' );
+
+    # And maniadd, the one caller, still works: it passes $MANIFEST, and gets
+    # its own file fixed.
+    add_file( 'MANIFEST' => "one\r\ntwo" );
+    maniadd({ 'fixme' => 'a comment' });
+    my $after = do {
+        local $/;
+        open my $fh, '<:raw', 'MANIFEST' or die "Could not open MANIFEST: $!";
+        <$fh>;
+    };
+    like( $after, qr/\Aone
+two
+fixme\s+a comment
+\z/s,
+        'maniadd() still fixes the manifest it adds to' );
 }
 
 

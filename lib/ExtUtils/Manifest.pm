@@ -662,12 +662,16 @@ sub maniadd {
 }
 
 
-# Make sure this MANIFEST is consistently written with native
+# Make sure a manifest is consistently written with native
 # newlines and has a terminal newline.
+#
+# The file is the one given, and not always $MANIFEST.  It took a file as its
+# argument and used the global anyway, which no caller could tell: maniadd,
+# the only one, passes $MANIFEST.  See GH#48.
 sub _fix_manifest {
-    my $manifest_file = shift;
+    my ($manifest_file) = @_;
 
-    open my $fh, '<', $MANIFEST or die "Could not open $MANIFEST: $!";
+    open my $fh, '<', $manifest_file or die "Could not open $manifest_file: $!";
     local $/;
     my @manifest = split /(\015\012|\012|\015)/, <$fh>, -1;
     close $fh;
@@ -686,13 +690,13 @@ sub _fix_manifest {
     }
 
     if ( $must_rewrite ) {
-        1 while unlink $MANIFEST; # avoid multiple versions on VMS
-        open $fh, ">", $MANIFEST or die "(must_rewrite=$must_rewrite) Could not open >$MANIFEST: $!";
+        1 while unlink $manifest_file; # avoid multiple versions on VMS
+        open $fh, ">", $manifest_file or die "(must_rewrite=$must_rewrite) Could not open >$manifest_file: $!";
         binmode $fh, ':raw';
         for (my $i=0; $i<=$#manifest; $i+=2) {
             print $fh "$manifest[$i]\n";
         }
-        close $fh or die "could not write $MANIFEST: $!";
+        close $fh or die "could not write $manifest_file: $!";
     }
 }
 
