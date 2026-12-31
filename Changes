@@ -1,6 +1,9 @@
 Revision history for ExtUtils-Manifest
 
 {{$NEXT}}
+  - _fix_manifest works on the manifest it is given, not on $MANIFEST.  It
+    took a file as its argument and used the global anyway; maniadd, its only
+    caller, passes $MANIFEST, so nothing changed for it.  (GH#48)
 
 1.75  2023-04-29
   - #!include_default now memory-only, not changing MANIFEST.SKIP file.
